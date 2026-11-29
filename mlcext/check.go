@@ -33,9 +33,9 @@ type Diagnostic struct {
 	// YAML reader's error). Codes lists them for every code. Nil when the
 	// sentence has no values.
 	Params map[string]string `json:"params,omitempty"`
-	// Message is the German sentence: what a host shows for a code it does
-	// not know yet. A host with other languages builds its own from Code
-	// and Params.
+	// Message is the English sentence: what a program without texts of its
+	// own shows, in logs and on the command line. German: locale/de. A
+	// host with other languages builds its sentence from Code and Params.
 	Message string `json:"message"`
 }
 

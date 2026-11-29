@@ -8,14 +8,14 @@ import (
 	"testing"
 )
 
-// germanOnly are the sentences whose German text shows a value in another
-// form than the raw one (a kind as "ein Textfeld", characters in quotes).
-var germanOnly = map[string]bool{
+// shownOtherwise are the sentences that show a value in another form than
+// the raw one (a kind as "a text field", characters in quotes).
+var shownOtherwise = map[string]bool{
 	"field-duplicate-conflict/kind": true, "field-duplicate-conflict/pattern": true, "pdf-field-glyph-missing/": true,
 }
 
 // TestCodes: every finding of the documents in testdata/codes is a sentence
-// of Codes() with exactly its params, the German message is the sentence
+// of Codes() with exactly its params, the message is the sentence
 // filled with them (so a host can build its own the same way), and every
 // sentence of the catalog occurs: a new one needs a document there.
 func TestCodes(t *testing.T) {
@@ -64,7 +64,7 @@ func TestCodes(t *testing.T) {
 			if want := slices.Sorted(slices.Values(info.Params)); !slices.Equal(names, want) {
 				t.Errorf("%s: params %v, Codes() says %v", key, names, want)
 			}
-			if got := strings.NewReplacer(pairs...).Replace(info.Message); got != d.Message && !germanOnly[key] {
+			if got := strings.NewReplacer(pairs...).Replace(info.Message); got != d.Message && !shownOtherwise[key] {
 				t.Errorf("%s: message %q, built from Codes() %q", key, d.Message, got)
 			}
 		}
@@ -88,8 +88,8 @@ func TestDiagnosticParamsRaw(t *testing.T) {
 	if d := findCode(ds, "frontmatter-unknown-key"); d == nil || d.Params["key"] != "foo" || !strings.HasPrefix(d.Params["allowed"], "doc_id, version, ") {
 		t.Errorf("unknown key: %+v", d)
 	}
-	// The kind is the raw word, the German sentence has its own.
-	if d := findCode(ds, "field-duplicate-conflict"); d == nil || d.Params["variant"] != "kind" || d.Params["first_kind"] != "text" || d.Params["kind"] != "check" || !strings.Contains(d.Message, "ein Ankreuzfeld") {
+	// The kind is the raw word, the sentence has its own.
+	if d := findCode(ds, "field-duplicate-conflict"); d == nil || d.Params["variant"] != "kind" || d.Params["first_kind"] != "text" || d.Params["kind"] != "check" || !strings.Contains(d.Message, "a checkbox") {
 		t.Errorf("duplicate conflict: %+v", d)
 	}
 }

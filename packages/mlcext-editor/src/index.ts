@@ -31,11 +31,11 @@ export interface MlcDiagnostic {
   /**
    * The values of the sentence, raw (mlcext.Diagnostic.Params): a host with
    * other languages builds its own sentence from `code` and these, and
-   * shows `message` for a code it does not know. `variant` tells the
+   * shows `message` (English) for a code it does not know. `variant` tells the
    * sentences of one code apart.
    */
   params?: { [name: string]: string | undefined } | null;
-  /** The German sentence. */
+  /** The sentence as the host worded it; from mlcext English (German: mlcext/locale/de). */
   message: string;
   /** Who reported it (tooltip); default the MLC extension. */
   source?: string;

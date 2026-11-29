@@ -34,13 +34,14 @@ document, there is no highlighting and no diagnostic.
 
 ## Other languages
 
-The texts of the extension are German. A host with other languages keeps
-its own, by stable keys:
+The building blocks and lists of the extension are German; findings come
+in English since mlcext v0.23.0. A host keeps its own texts, by stable keys:
 
 - **Findings:** a diagnostic carries `code` and `params` (`mlcext`:
-  `Diagnostic.Params`, listed by `Codes()`). Build the sentence in
-  `analyze` and return it as `message`; keep the German one for a code you
-  do not know.
+  `Diagnostic.Params`, listed by `Codes()`), `message` is English. For
+  German return `de.Text(d)` of `mlcext/locale/de` as `message` in
+  `analyze`; for another language build the sentence there and keep the
+  English one for a code you do not know.
 - **Building blocks:** translate by `snippet.id` in your menus, and pass
   `snippetText: (s) => ({ label, detail })` so that the completion list
   shows the same words. `MLC_SNIPPET_IDS` lists the ids for a test.

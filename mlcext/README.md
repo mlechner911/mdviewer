@@ -22,8 +22,9 @@ if mlcext.Detect(md) {
 
 | Function | What it does |
 | --- | --- |
-| `Check` | All findings, with line, column, severity, a stable code, the values of the sentence (`Params`) and a German message |
-| `Codes` | Every sentence `Check` can report: code, variant, params and the German sentence with `{param}`, for hosts with other languages |
+| `Check` | All findings, with line, column, severity, a stable code, the values of the sentence (`Params`) and an English message |
+| `Codes` | Every sentence `Check` can report: code, variant, params and the English sentence with `{param}`, for hosts with other languages |
+| `locale/de`: `Text`, `FieldErrorText`, `Diagnostics`, `Message` | The German sentence of a finding (subpackage `mlcext/locale/de`) |
 | `Detect` | Whether a document uses the extension (plain Markdown gets no findings) |
 | `ExtractFields` | The form fields `[@…]`, ported from mlcmd2pdf `src/form.rs` with its tests |
 | `DocumentMeta` | Id, version, title and kind: front matter (`doc_id`, `version`, `title`) first, the legacy header lines as a fallback |
@@ -50,14 +51,24 @@ the Sensor Monitor rejects it; **warning** means it is accepted but probably not
 
 ## Findings in other languages
 
-mlcext says what it found; the sentence belongs to the program that shows
-it. A host with other languages builds it from `Code` and `Params` and shows
-`Message` (German) for a code it does not know yet:
+> [!IMPORTANT]
+> **Since v0.23.0 `Message` is English** (it was German). A program that
+> shows `Message` to German readers takes the sentence from
+> `mlcext/locale/de` instead: `de.Text(d)`, or `de.Diagnostics(ds)` for a
+> whole list. The wording is the one `Message` had before.
+
+`Message` is the fallback for every program without texts of its own: logs,
+the command line, error reports. German ships with the module, so that
+MarkSafe and the Sensor Monitor show the same wording. A host with other
+languages builds the sentence from `Code` and `Params`:
 
 ```go
-d.Code    // "field-duplicate"
-d.Params  // {"field": "ort", "first_line": "12"}
-d.Message // "Feldname `ort` kommt zweimal vor (zuerst Zeile 12): …"
+import "github.com/mlechner911/mdviewer/mlcext/locale/de"
+
+d.Code     // "field-duplicate"
+d.Params   // {"field": "ort", "first_line": "12"}
+d.Message  // "Field name `ort` appears twice (first in line 12): …"
+de.Text(d) // "Feldname `ort` kommt zweimal vor (zuerst Zeile 12): …"
 ```
 
 - **Values are raw:** field names, lines, keys; a list (allowed keys, event
@@ -66,11 +77,17 @@ d.Message // "Feldname `ort` kommt zweimal vor (zuerst Zeile 12): …"
   `doc_id`, `version`). The key of a sentence is `Code` plus `variant`.
 - **`detail`** is a technical text that is not translated, such as the YAML
   reader's error.
-- **`Codes()`** lists every sentence with its params and the German sentence
-  as a model (`{param}` is a value, every other brace is text). Test against
-  it that the host has a text for every entry which names only these
-  params: a new code then shows when the module version is raised.
-- Field errors of `ExtractFields` carry the same `Params`.
+- **`Codes()`** lists every sentence with its params and the English sentence
+  as a model (`{param}` is a value, every other brace is text);
+  `de.Message(code, variant)` is the German one. Test against it that the
+  host has a text for every entry which names only these params: a new code
+  then shows when the module version is raised.
+- A few sentences show a value in another form than the raw one (a field
+  kind as "a text field", "ein Textfeld"): `field-duplicate-conflict` with
+  the variants `kind` and `pattern`, `pdf-field-glyph-missing`.
+- Field errors of `ExtractFields` carry the same `Params`
+  (`de.FieldErrorText`).
+- `de.Text` keeps the English `Message` for a code it does not know.
 
 The lists follow the same rule: `PrefillField.Name` is the stable key of a
 prefill field, `Label` its German description.
@@ -81,7 +98,9 @@ Shared test cases: `testdata/fields.json` (form fields), `testdata/meta.json`
 'TestFieldVectors|TestMetaVectors' -update` after a deliberate change.
 
 `testdata/codes/` holds documents that produce every sentence of `Codes()`; a
-new finding needs one there, or `TestCodes` fails.
+new finding needs one there, or `TestCodes` fails. It also needs its German
+sentence in `locale/de/sentences.go`, with the same values, or
+`TestSentences` fails.
 
 Tests: `go test ./...`. `MLCEXT_SEEDS=<dir> go test ./...` additionally
 checks every `.md` file in `<dir>`, for example a host's template seeds, which must all be free of errors.

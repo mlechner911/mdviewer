@@ -99,12 +99,13 @@ type FieldError struct {
 	Line, Col int
 	Code      string
 	// Params are the values of the sentence, as in Diagnostic.Params.
-	Params  map[string]string
+	Params map[string]string
+	// Message is the English sentence (German: locale/de).
 	Message string
 }
 
 func (e FieldError) Error() string {
-	return fmt.Sprintf("Zeile %d: %s", e.Line, e.Message)
+	return fmt.Sprintf("line %d: %s", e.Line, e.Message)
 }
 
 // ExtractFields returns every form field of markdown in document order and
@@ -342,10 +343,10 @@ func duplicateConflict(other, f Field) *finding {
 		bad = cFieldConflictSig.with("field", f.Name, "first_line", num(other.Line))
 	case other.Kind != f.Kind:
 		bad = cFieldConflictKind.with("field", f.Name, "first_line", num(other.Line), "first_kind", other.Kind.String(), "kind", f.Kind.String()).
-			german("first_kind", kindArticle[other.Kind], "kind", kindArticle[f.Kind])
+			show("first_kind", kindArticle[other.Kind], "kind", kindArticle[f.Kind])
 	case other.Pattern != f.Pattern:
 		bad = cFieldConflictPattern.with("field", f.Name, "first_line", num(other.Line), "first_pattern", other.Pattern, "pattern", f.Pattern).
-			german("first_pattern", patternText(other.Pattern), "pattern", patternText(f.Pattern))
+			show("first_pattern", patternText(other.Pattern), "pattern", patternText(f.Pattern))
 	default:
 		return nil
 	}
@@ -353,14 +354,14 @@ func duplicateConflict(other, f Field) *finding {
 }
 
 var kindArticle = map[FieldKind]string{
-	CheckBox: "ein Ankreuzfeld", TextField: "ein Textfeld", MultilineField: "ein mehrzeiliges Textfeld", SignatureField: "ein Unterschriftsfeld",
+	CheckBox: "a checkbox", TextField: "a text field", MultilineField: "a multi-line text field", SignatureField: "a signature field",
 }
 
 func patternText(p string) string {
 	if p == "" {
-		return "keins"
+		return "no pattern"
 	}
-	return "`" + p + "`"
+	return "the pattern `" + p + "`"
 }
 
 // classify reads kind, size and preset value from the text between "[@"

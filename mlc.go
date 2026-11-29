@@ -4,16 +4,33 @@ package main
 // docs/MLC-EXTENSIONS.md): analysis, quick fixes, form fields and
 // signatures, all done by mlcext.
 
-import "github.com/mlechner911/mdviewer/mlcext"
+import (
+	"strings"
+
+	"github.com/mlechner911/mdviewer/mlcext"
+	"github.com/mlechner911/mdviewer/mlcext/locale/de"
+)
 
 // AnalyzeMLC returns the MLC Markdown Extension analysis of md (a
 // non-standard extension, docs/MLC-EXTENSIONS.md): diagnostics, field and
 // hint positions and the shared lists, for the editor and the status bar.
-// Plain Markdown gets an empty analysis (Detected false).
-func (a *App) AnalyzeMLC(md string) mlcext.Analysis {
+// Plain Markdown gets an empty analysis (Detected false). The findings are
+// worded for locale: German for "de", English for every other language.
+func (a *App) AnalyzeMLC(md, locale string) mlcext.Analysis {
 	// With mlcdoc the editor also notes HTML that the PDF shows differently.
 	_, err := a.pdf.get()
-	return mlcext.AnalyzeWith(md, mlcext.Options{Schemas: a.findSchema, PDF: err == nil})
+	res := mlcext.AnalyzeWith(md, mlcext.Options{Schemas: a.findSchema, PDF: err == nil})
+	res.Diagnostics = localFindings(res.Diagnostics, locale)
+	return res
+}
+
+// localFindings words the findings of mlcext for the app's language: mlcext
+// reports in English and ships the German sentences (mlcext/locale/de).
+func localFindings(ds []mlcext.Diagnostic, locale string) []mlcext.Diagnostic {
+	if !strings.HasPrefix(strings.ToLower(locale), "de") {
+		return ds
+	}
+	return de.Diagnostics(ds)
 }
 
 // MLCMoveHeader is the quick fix "Kopf ins Front Matter übernehmen": the

@@ -115,11 +115,14 @@ func (a *App) userTemplatesDir() string {
 }
 
 // RenderMLCTemplate fills template id with the form values and checks the
-// result (field errors, diagnostics of the new document).
-func (a *App) RenderMLCTemplate(id string, values map[string]any) mlcext.RenderResult {
+// result (field errors, diagnostics of the new document, worded for locale
+// like AnalyzeMLC).
+func (a *App) RenderMLCTemplate(id string, values map[string]any, locale string) mlcext.RenderResult {
 	for _, t := range a.loadTemplates() {
 		if t.ID == id {
-			return t.WithDocuments(a.documentRefs()).Render(values)
+			res := t.WithDocuments(a.documentRefs()).Render(values)
+			res.Diagnostics = localFindings(res.Diagnostics, locale)
+			return res
 		}
 	}
 	return mlcext.RenderResult{FieldErrors: map[string]string{"": "Vorlage nicht gefunden: " + id}, Diagnostics: []mlcext.Diagnostic{}}

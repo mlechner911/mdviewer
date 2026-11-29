@@ -75,7 +75,7 @@ import type {
 export type { MLCFormField, MLCFormBlock, MLCFormRef };
 export type { ImageChoice as MLCImageChoice, ImageSpec as MLCImageSpec, EmbedPlan as MLCEmbedPlan, EmbedResult as MLCEmbedResult } from '../../bindings/marksafe/models';
 import { get } from 'svelte/store';
-import { t } from '../i18n';
+import { t, locale } from '../i18n';
 
 export interface FileResult {
   path: string;
@@ -109,12 +109,13 @@ export type { MLCAnalysis, MLCDiagnostic, MLCTemplate, MLCTemplateField, MLCRend
 
 /**
  * Analysis of the MLC Markdown Extension (non-standard): diagnostics, field
- * and hint positions, shared lists. Null outside Wails.
+ * and hint positions, shared lists. Null outside Wails. The findings come
+ * in German for the German interface, in English for every other.
  */
 export async function analyzeMLC(value: string): Promise<MLCAnalysis | null> {
   if (!isWailsReady()) return null;
   try {
-    return await AnalyzeMLC(value);
+    return await AnalyzeMLC(value, get(locale));
   } catch (err) {
     console.error('analyzeMLC failed:', err);
     return null;
@@ -195,7 +196,7 @@ export async function renderMLCTemplate(id: string, values: Record<string, any>)
   const empty = { content: '', fileName: '', fieldErrors: {}, diagnostics: [] } as unknown as MLCRenderResult;
   if (!isWailsReady()) return { ...empty, fieldErrors: { '': 'Wails not ready' } };
   try {
-    return await RenderMLCTemplate(id, values);
+    return await RenderMLCTemplate(id, values, get(locale));
   } catch (err: any) {
     return { ...empty, fieldErrors: { '': String(err?.message ?? err) } };
   }

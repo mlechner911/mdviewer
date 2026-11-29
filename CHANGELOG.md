@@ -4,6 +4,10 @@ All notable changes to MarkSafe. Format follows [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Changed
+- **mlcext v0.23.0, breaking:** `Diagnostic.Message`, `FieldError.Message`, `CodeInfo.Message` and the errors of `ParseImageSize`, `FieldSchema.Validate` and `LoadSchemas` are English now, as the fallback for programs without texts of their own. The German sentences, word for word as before, are in the new package `mlcext/locale/de` (`de.Text`, `de.FieldErrorText`, `de.Diagnostics`, `de.Message`); a program that showed `Message` to German readers switches to it (I-MARKS-20261129-01).
+- MarkSafe shows the findings of the check in German for the German interface as before, and in English instead of German for every other language.
+
 ### Added
 - mlcext v0.22.0: every finding carries the values of its sentence (`Diagnostic.Params`, raw: field names, lines, keys, `variant`), and `Codes()` lists every sentence with its params, so a host such as the Sensor Monitor words the findings in its own languages; `Message` stays German (I-MARKS-20261120-02).
 - `mlcext-editor` 0.3.0: building blocks of `mlcSnippets()` have a stable `id` (`MLC_SNIPPET_IDS`, `prefill:<name>`), the option `snippetText` puts the host's wording into the completion list, and diagnostics pass `params` through. `mlcext-editor-svelte` 0.3.0: prop `snippetText`.

@@ -115,7 +115,7 @@ func checkGlyphs(md string, fields []Field, add addFunc) {
 			}
 		}
 		if len(missing) > 0 {
-			add(f.Line, f.Col, Warning, cFieldGlyphMissing.with("field", f.Name, "chars", list(missing)).german("chars", strings.Join(missing, "“, „")))
+			add(f.Line, f.Col, Warning, cFieldGlyphMissing.with("field", f.Name, "chars", list(missing)).show("chars", strings.Join(missing, "”, “")))
 		}
 	}
 }

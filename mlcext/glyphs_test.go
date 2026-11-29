@@ -34,13 +34,13 @@ func TestCheckGlyphs(t *testing.T) {
 	var got []string
 	for _, d := range Check(md, Options{}) {
 		if d.Code == "pdf-glyph-missing" {
-			got = append(got, d.Message[:len("„漢“")])
+			got = append(got, d.Params["char"])
 			if d.Line != 4 && d.Line != 6 {
 				t.Errorf("line %d", d.Line)
 			}
 		}
 	}
-	if len(got) != 2 || got[0] != "„漢“" || got[1] != "„字“" {
+	if len(got) != 2 || got[0] != "漢" || got[1] != "字" {
 		t.Errorf("missing glyphs: %q", got)
 	}
 }
@@ -73,7 +73,7 @@ func TestCheckFieldGlyphs(t *testing.T) {
 	if len(text) != 0 {
 		t.Errorf("text: %v", text)
 	}
-	if len(field) != 1 || field[0].Line != 3 || !strings.Contains(field[0].Message, "„✔“, „⇒“") || !strings.Contains(field[0].Message, "`status`") {
+	if len(field) != 1 || field[0].Line != 3 || !strings.Contains(field[0].Message, "“✔”, “⇒”") || !strings.Contains(field[0].Message, "`status`") {
 		t.Errorf("field: %v", field)
 	}
 }

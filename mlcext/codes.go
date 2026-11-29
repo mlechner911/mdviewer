@@ -16,10 +16,10 @@ type CodeInfo struct {
 	Variant string `json:"variant,omitempty"`
 	// Params are the keys of Diagnostic.Params, without "variant".
 	Params []string `json:"params"`
-	// Message is the German sentence with "{param}" for each value: the
-	// model for a translation. Only "{param}" of Params is a value, every
-	// other brace is text: "{{doc_id}}" stays, "{{{name}}}" is the value
-	// in double braces.
+	// Message is the English sentence with "{param}" for each value: the
+	// model for a translation (German: package locale/de). Only "{param}"
+	// of Params is a value, every other brace is text: "{{doc_id}}" stays,
+	// "{{{name}}}" is the value in double braces.
 	Message string `json:"message"`
 }
 
@@ -31,25 +31,25 @@ type CodeInfo struct {
 func Codes() []CodeInfo {
 	out := make([]CodeInfo, len(catalog))
 	for i, c := range catalog {
-		out[i] = CodeInfo{Code: c.code, Variant: c.variant, Params: slices.Clone(c.params), Message: c.german}
+		out[i] = CodeInfo{Code: c.code, Variant: c.variant, Params: slices.Clone(c.params), Message: c.english}
 	}
 	slices.SortStableFunc(out, func(a, b CodeInfo) int { return strings.Compare(a.Code, b.Code) })
 	return out
 }
 
-// codeDef is one entry of the catalog (codes_de.go).
+// codeDef is one entry of the catalog (codes_en.go).
 type codeDef struct {
 	code, variant string
 	params        []string
-	german        string
+	english       string
 }
 
 var catalog []*codeDef
 
 // def registers a sentence; params are the names of its values, separated
 // by spaces.
-func def(code, variant, params, german string) *codeDef {
-	c := &codeDef{code: code, variant: variant, params: strings.Fields(params), german: german}
+func def(code, variant, params, english string) *codeDef {
+	c := &codeDef{code: code, variant: variant, params: strings.Fields(params), english: english}
 	if c.params == nil {
 		c.params = []string{}
 	}
@@ -61,15 +61,15 @@ func def(code, variant, params, german string) *codeDef {
 type finding struct {
 	def    *codeDef
 	values []string // name, value pairs, raw
-	shown  []string // name, value pairs of the German sentence, where they differ
+	shown  []string // name, value pairs as the English sentence shows them, where they differ
 }
 
 // with fills the values of the sentence: name, value pairs, raw.
 func (c *codeDef) with(kv ...string) finding { return finding{def: c, values: kv} }
 
-// german sets how a value reads in the German sentence when that is not the
-// raw value ("ein Textfeld" for the kind "text").
-func (f finding) german(kv ...string) finding {
+// show sets how a value reads in the English sentence when that is not the
+// raw value ("a text field" for the kind "text").
+func (f finding) show(kv ...string) finding {
 	f.shown = kv
 	return f
 }
@@ -89,7 +89,7 @@ func (f finding) params() map[string]string {
 	return p
 }
 
-// message is the German sentence.
+// message is the English sentence.
 func (f finding) message() string {
 	pairs := make([]string, 0, len(f.values)+len(f.shown))
 	for _, kv := range [][]string{f.shown, f.values} { // the first match wins
@@ -97,14 +97,14 @@ func (f finding) message() string {
 			pairs = append(pairs, "{"+kv[i]+"}", kv[i+1])
 		}
 	}
-	return strings.NewReplacer(pairs...).Replace(f.def.german)
+	return strings.NewReplacer(pairs...).Replace(f.def.english)
 }
 
 func (f finding) diagnostic(line, col int, sev Severity) Diagnostic {
 	return Diagnostic{Line: line, Col: col, Severity: sev, Code: f.def.code, Params: f.params(), Message: f.message()}
 }
 
-// err is the finding as an error (its German sentence), for rules that are
+// err is the finding as an error (its English sentence), for rules that are
 // also checked outside a document, such as a schema file.
 func (f finding) err() error { return &findingError{f: f, msg: f.message()} }
 

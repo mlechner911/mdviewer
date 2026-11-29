@@ -13,8 +13,10 @@
 // Monitor uses the same checks on upload. Form fields follow mlcmd2pdf (src/form.rs) exactly, so a
 // document without errors here is one mlcdoc accepts.
 //
-// Messages are German (the documents and their authors are). For other
-// languages every diagnostic carries a stable Code and the values of its
-// sentence (Params); the host that shows a finding owns the sentence in its
-// languages, and Codes lists what it has to cover.
+// Messages are English, for logs, the command line and every program
+// without texts of its own. The German sentences ship with the module
+// (package locale/de), so that MarkSafe and the Sensor Monitor show the same
+// wording. For other languages every diagnostic carries a stable Code and
+// the values of its sentence (Params), and Codes lists what a host has to
+// cover.
 package mlcext

@@ -21,7 +21,7 @@ func TestTableColumnTooNarrow(t *testing.T) {
 			}
 		}
 	}
-	if len(msgs) != 1 || !strings.Contains(msgs[0], "Spalte 2 („Wert“)") {
+	if len(msgs) != 1 || !strings.Contains(msgs[0], "Column 2 (“Wert”)") {
 		t.Errorf("want a warning for column 2: %q", msgs)
 	}
 }

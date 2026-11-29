@@ -55,7 +55,7 @@ var schemaID = regexp.MustCompile(`^https://[^/\s]+(/\S*)?/v[0-9]+$`)
 func ParseFieldSchema(data []byte) (FieldSchema, error) {
 	var s FieldSchema
 	if err := yaml.Unmarshal(data, &s); err != nil {
-		return FieldSchema{}, fmt.Errorf("schema lesen: %w", err)
+		return FieldSchema{}, fmt.Errorf("read schema: %w", err)
 	}
 	return s, s.Validate()
 }
@@ -102,7 +102,7 @@ func LoadSchemas(dir string) (map[string]FieldSchema, []error) {
 		return out, nil
 	}
 	if err != nil {
-		return out, []error{fmt.Errorf("schemas lesen: %w", err)}
+		return out, []error{fmt.Errorf("read schemas: %w", err)}
 	}
 	var errs []error
 	for _, e := range entries {
@@ -120,9 +120,9 @@ func LoadSchemas(dir string) (map[string]FieldSchema, []error) {
 		case err != nil:
 			errs = append(errs, fmt.Errorf("%s: %w", e.Name(), err))
 		case s.ID == "":
-			errs = append(errs, fmt.Errorf("%s: Die Datei hat keine `id`.", e.Name()))
+			errs = append(errs, fmt.Errorf("%s: the file has no `id`", e.Name()))
 		case seen:
-			errs = append(errs, fmt.Errorf("%s: Die Kennung %s gibt es schon in einer anderen Datei.", e.Name(), s.ID))
+			errs = append(errs, fmt.Errorf("%s: the identifier %s already exists in another file", e.Name(), s.ID))
 		default:
 			out[s.ID] = s
 		}
