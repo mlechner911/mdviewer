@@ -1,7 +1,6 @@
 package mlcext
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -26,8 +25,17 @@ type Diagnostic struct {
 	Line     int      `json:"line"`
 	Col      int      `json:"col"`
 	Severity Severity `json:"severity"`
-	// Code is stable across releases ("field-unclosed", …); Message is German.
-	Code    string `json:"code"`
+	// Code is stable across releases ("field-unclosed", …).
+	Code string `json:"code"`
+	// Params are the values the sentence names, raw: field names, lines,
+	// keys; a list as text with commas. "variant" tells the sentences of one
+	// code apart, "detail" is a technical text that is not translated (the
+	// YAML reader's error). Codes lists them for every code. Nil when the
+	// sentence has no values.
+	Params map[string]string `json:"params,omitempty"`
+	// Message is the German sentence: what a host shows for a code it does
+	// not know yet. A host with other languages builds its own from Code
+	// and Params.
 	Message string `json:"message"`
 }
 
@@ -52,8 +60,8 @@ type Options struct {
 // findings ordered by position.
 func Check(md string, opt Options) []Diagnostic {
 	var ds []Diagnostic
-	add := func(line, col int, sev Severity, code, msg string) {
-		ds = append(ds, Diagnostic{Line: line, Col: col, Severity: sev, Code: code, Message: msg})
+	add := func(line, col int, sev Severity, f finding) {
+		ds = append(ds, f.diagnostic(line, col, sev))
 	}
 
 	keyLines, declared := checkFrontMatter(md, add)
@@ -69,55 +77,47 @@ func Check(md string, opt Options) []Diagnostic {
 	}
 	if opt.RequireHeader {
 		if meta.DocID == "" {
-			add(1, 1, Warning, "header-id-missing", "Kennung fehlt: `doc_id` ins Front Matter schreiben (z. B. `doc_id: SOP-QM-001`); sie muss sonst beim Hochladen eingegeben werden.")
+			add(1, 1, Warning, cHeaderIDMissing.with())
 		} else if meta.Kind == "" {
-			add(idLine, 1, Warning, "header-id-prefix", fmt.Sprintf("Kennung %q: unbekanntes Präfix; erwartet SOP-, VA-, FB- oder INFO-.", meta.DocID))
+			add(idLine, 1, Warning, cHeaderIDPrefix.with("id", meta.DocID))
 		}
 		if meta.Version == "" {
-			add(1, 1, Warning, "header-version-missing", "Version fehlt: `version` ins Front Matter schreiben (z. B. `version: \"1.0\"`); sie muss sonst beim Hochladen eingegeben werden.")
+			add(1, 1, Warning, cHeaderVersionMissing.with())
 		}
 		if h.validLine > 0 {
-			add(h.validLine, 1, Error, "header-valid-from", "„Gültig ab“ gehört nicht ins Dokument: Die Freigabe im Sensor Monitor setzt es.")
+			add(h.validLine, 1, Error, cHeaderValidFrom.with())
 		}
 	}
 	// Legacy header lines: still read, but the front matter is the place.
 	if line := firstNonZero(h.refLine, h.versionLine); line > 0 {
-		add(line, 1, Warning, "header-in-body", "Kennung und Version gehören ins Front Matter (`doc_id`, `version`); die Kopfzeile im Text ist die alte Form.")
+		add(line, 1, Warning, cHeaderInBody.with())
 	}
 	if fm.DocID != "" && h.RefNo != "" && !strings.EqualFold(fm.DocID, h.RefNo) {
-		add(h.refLine, 1, Error, "header-conflict", fmt.Sprintf("Kennung widerspricht sich: Front Matter `%s`, Kopfzeile `%s`.", fm.DocID, h.RefNo))
+		add(h.refLine, 1, Error, cHeaderConflictID.with("frontmatter", fm.DocID, "header", h.RefNo))
 	}
 	if v := strings.TrimSpace(fm.Version); v != "" && h.Version != "" && v != h.Version {
-		add(h.versionLine, 1, Error, "header-conflict", fmt.Sprintf("Version widerspricht sich: Front Matter `%s`, Kopfzeile `%s`.", v, h.Version))
+		add(h.versionLine, 1, Error, cHeaderConflictVersion.with("frontmatter", v, "header", h.Version))
 	}
 
 	checkVariables(md, meta, declared, add)
 
 	if sig, _ := SplitSignature(md); sig != nil {
-		msg := "Dokument ist signiert"
-		if by := sig.SignedBy(); by != "" {
-			msg += " von " + by
-		}
-		if at := sig.SignedAt(); at != "" {
-			msg += " am " + at
-		}
-		msg += "; wer es ändert, macht die Signatur ungültig (neue Fassung)."
-		add(sig.Line, 1, Info, "signed", msg)
+		add(sig.Line, 1, Info, signedFinding(sig.SignedBy(), sig.SignedAt()))
 	}
 
 	fields, errs := ExtractFields(md)
 	for _, e := range errs {
-		add(e.Line, e.Col, Error, e.Code, e.Message)
+		ds = append(ds, Diagnostic{Line: e.Line, Col: e.Col, Severity: Error, Code: e.Code, Params: e.Params, Message: e.Message})
 	}
 	first := map[string]int{}
 	for _, f := range fields {
 		if l, ok := first[f.Name]; ok {
-			add(f.Line, f.Col, Warning, "field-duplicate", fmt.Sprintf("Feldname `%s` kommt zweimal vor (zuerst Zeile %d): Beide Stellen sind ein Feld und tragen denselben Wert.", f.Name, l))
+			add(f.Line, f.Col, Warning, cFieldDuplicate.with("field", f.Name, "first_line", num(l)))
 			continue
 		}
 		first[f.Name] = f.Line
 		if f.Named && IsPrefillField(f.Name) {
-			add(f.Line, f.Col, Info, "field-prefill", fmt.Sprintf("Feld `%s` wird aus einem Ereignis vorausgefüllt.", f.Name))
+			add(f.Line, f.Col, Info, cFieldPrefill.with("field", f.Name))
 		}
 	}
 
@@ -141,14 +141,28 @@ func Check(md string, opt Options) []Diagnostic {
 	return ds
 }
 
+// signedFinding is the note on a signed document, with who signed and when
+// as far as the signature says.
+func signedFinding(by, at string) finding {
+	switch {
+	case by != "" && at != "":
+		return cSignedByAt.with("by", by, "at", at)
+	case by != "":
+		return cSignedBy.with("by", by)
+	case at != "":
+		return cSignedAt.with("at", at)
+	}
+	return cSigned.with()
+}
+
 // checkFrontMatter checks the front matter and returns the line of each key
 // and the placeholder names declared in its profile ("profile.adapt").
-func checkFrontMatter(md string, add func(int, int, Severity, string, string)) (map[string]int, map[string]bool) {
+func checkFrontMatter(md string, add addFunc) (map[string]int, map[string]bool) {
 	keyLines := map[string]int{}
 	declared := map[string]bool{}
 	b := frontMatterBlock(md)
 	if b.open {
-		add(b.bodyLine+1, 1, Warning, "frontmatter-unclosed", "Front Matter ohne abschließendes `---`: Der Block wird als Text gelesen.")
+		add(b.bodyLine+1, 1, Warning, cFrontMatterUnclosed.with())
 		return keyLines, declared
 	}
 	if !b.present {
@@ -156,7 +170,7 @@ func checkFrontMatter(md string, add func(int, int, Severity, string, string)) (
 	}
 	_, _, node, err := parseFrontMatter(md)
 	if err != nil {
-		add(b.yamlLine-1, 1, Error, "frontmatter-yaml", "Front Matter ist kein gültiges YAML: "+err.Error())
+		add(b.yamlLine-1, 1, Error, cFrontMatterYAML.with("detail", err.Error()))
 		return keyLines, declared
 	}
 	if node == nil || len(node.Content) == 0 {
@@ -164,7 +178,7 @@ func checkFrontMatter(md string, add func(int, int, Severity, string, string)) (
 	}
 	m := node.Content[0]
 	if m.Kind != yaml.MappingNode {
-		add(b.yamlLine, 1, Error, "frontmatter-yaml", "Front Matter muss aus `schlüssel: wert`-Zeilen bestehen.")
+		add(b.yamlLine, 1, Error, cFrontMatterNotMapping.with())
 		return keyLines, declared
 	}
 	for i := 0; i+1 < len(m.Content); i += 2 {
@@ -173,51 +187,49 @@ func checkFrontMatter(md string, add func(int, int, Severity, string, string)) (
 		keyLines[k.Value] = line
 		switch {
 		case strings.EqualFold(k.Value, "watermark"):
-			add(line, k.Column, Error, "frontmatter-server-owned", "`watermark` gehört nicht ins Dokument: Das Wasserzeichen setzt der Sensor Monitor beim Drucken nach dem Stand der Fassung, MarkSafe nach seiner Einstellung.")
+			add(line, k.Column, Error, cServerOwnedWatermark.with())
 		case serverOwnedKeys[strings.ToLower(k.Value)]:
-			add(line, k.Column, Error, "frontmatter-server-owned", fmt.Sprintf("`%s` gehört nicht ins Dokument: Gültigkeit, Prüftermin und Status setzt die Freigabe im Sensor Monitor.", k.Value))
+			add(line, k.Column, Error, cServerOwnedApproval.with("key", k.Value))
 		case !slices.Contains(FrontMatterKeys, k.Value):
-			add(line, k.Column, Error, "frontmatter-unknown-key", fmt.Sprintf("Unbekannter Schlüssel `%s`; erlaubt sind %s.", k.Value, strings.Join(FrontMatterKeys, ", ")))
+			add(line, k.Column, Error, cFrontMatterUnknownKey.with("key", k.Value, "allowed", list(FrontMatterKeys)))
 		case k.Value == "event_kinds":
 			if v.Kind != yaml.SequenceNode {
-				add(v.Line+b.yamlLine-1, v.Column, Error, "frontmatter-event-kinds", "`event_kinds` muss eine Liste sein, z. B. `[OUT_OF_RANGE, NO_DATA]`.")
+				add(v.Line+b.yamlLine-1, v.Column, Error, cEventKindsNotList.with())
 				continue
 			}
 			for _, e := range v.Content {
 				if !IsEventKind(e.Value) {
-					add(e.Line+b.yamlLine-1, e.Column, Error, "frontmatter-event-kind", fmt.Sprintf("Unbekannte Ereignisart `%s`; bekannt sind %s.", e.Value, strings.Join(EventKinds, ", ")))
+					add(e.Line+b.yamlLine-1, e.Column, Error, cEventKindUnknown.with("kind", e.Value, "known", list(EventKinds)))
 				}
 			}
 		case k.Value == "meta":
 			if v.Kind != yaml.MappingNode {
-				add(v.Line+b.yamlLine-1, v.Column, Error, "frontmatter-meta", "`meta` muss ein Block aus `schlüssel: wert`-Zeilen sein.")
+				add(v.Line+b.yamlLine-1, v.Column, Error, cMetaNotMapping.with())
 				continue
 			}
 			for j := 0; j+1 < len(v.Content); j += 2 {
 				if sk, sv := v.Content[j], v.Content[j+1]; sk.Value == "schema" && sv.Value != FormRecordSchema {
-					add(sv.Line+b.yamlLine-1, sv.Column, Warning, "frontmatter-meta-schema", fmt.Sprintf("Unbekanntes `meta.schema` `%s`; bekannt ist %s.", sv.Value, FormRecordSchema))
+					add(sv.Line+b.yamlLine-1, sv.Column, Warning, cMetaSchemaUnknown.with("schema", sv.Value, "known", FormRecordSchema))
 				}
 			}
 		case k.Value == "attachment_kind":
 			switch {
 			case v.Kind != yaml.ScalarNode || !IsAttachmentKind(v.Value):
-				add(v.Line+b.yamlLine-1, v.Column, Error, "frontmatter-attachment-kind",
-					fmt.Sprintf("`attachment_kind` ist ein Kürzel aus 1 bis 8 Großbuchstaben oder Ziffern (z. B. `CAPA`, `SB`), nicht %s; `%s` ist für „Sonstiges\" reserviert.", "`"+v.Value+"`", AttachmentOther))
+				add(v.Line+b.yamlLine-1, v.Column, Error, cAttachmentKind.with("value", v.Value, "reserved", AttachmentOther))
 			case DocumentMeta(md).DocID == "":
-				add(line, k.Column, Error, "frontmatter-attachment-kind-id",
-					"Eine Art von Anhängen braucht eine Kennung (`doc_id`): Das Kürzel gehört zu genau einer Vorlage.")
+				add(line, k.Column, Error, cAttachmentKindID.with())
 			}
 		case k.Value == "attachment_once":
 			if v.Kind != yaml.ScalarNode || (v.Value != "true" && v.Value != "false") {
-				add(v.Line+b.yamlLine-1, v.Column, Error, "frontmatter-attachment-once", "`attachment_once` ist `true` (einmal je Ereignis bzw. Gerät, z. B. ein Formblatt) oder `false`.")
+				add(v.Line+b.yamlLine-1, v.Column, Error, cAttachmentOnce.with())
 			} else if !slices.ContainsFunc(m.Content, func(n *yaml.Node) bool { return n.Value == "attachment_kind" }) {
-				add(line, k.Column, Warning, "frontmatter-attachment-once-alone", "`attachment_once` wirkt nur zusammen mit `attachment_kind`.")
+				add(line, k.Column, Warning, cAttachmentOnceAlone.with())
 			}
 		case k.Value == "profile":
 			declared = checkProfile(md, v, b.yamlLine, add)
 		case k.Value == "doc_id" || k.Value == "version" || k.Value == "title":
 			if v.Kind != yaml.ScalarNode {
-				add(v.Line+b.yamlLine-1, v.Column, Error, "frontmatter-yaml", fmt.Sprintf("`%s` muss ein einzelner Wert sein.", k.Value))
+				add(v.Line+b.yamlLine-1, v.Column, Error, cFrontMatterNotScalar.with("key", k.Value))
 			}
 		}
 	}
@@ -228,20 +240,20 @@ func checkFrontMatter(md string, add func(int, int, Severity, string, string)) (
 // template placeholders and variables without a value. A name declared in
 // the profile ("profile.adapt") is an open placeholder: a warning, so the
 // draft can be stored; the Sensor Monitor does not approve it while open.
-func checkVariables(md string, meta Meta, declared map[string]bool, add func(int, int, Severity, string, string)) {
+func checkVariables(md string, meta Meta, declared map[string]bool, add addFunc) {
 	for _, r := range varRefs(md) {
 		line, col := position(md, r.Start)
 		switch {
 		case declared[r.Name]:
-			add(line, col, Warning, "placeholder-open", fmt.Sprintf("Platzhalter `{{%s}}` ist noch offen: vor der Freigabe durch den Wert Ihres Hauses ersetzen (Steckbrief › anpassen).", r.Name))
+			add(line, col, Warning, cPlaceholderOpen.with("name", r.Name))
 		case isVariable(r.Name):
 			if meta.Value(r.Name) == "" {
-				add(line, col, Warning, "variable-empty", fmt.Sprintf("`{{%s}}` hat keinen Wert: `%s` fehlt im Front Matter.", r.Name, r.Name))
+				add(line, col, Warning, cVariableEmpty.with("name", r.Name))
 			}
 		case strings.Contains(r.Name, "|") || isTemplateFieldName(r.Name):
-			add(line, col, Error, "template-placeholder-left", fmt.Sprintf("Platzhalter `{{%s}}` der Vorlage wurde beim Anlegen nicht ersetzt.", r.Name))
+			add(line, col, Error, cTemplatePlaceholder.with("name", r.Name))
 		default:
-			add(line, col, Error, "unknown-variable", fmt.Sprintf("Unbekannte Variable `{{%s}}`; erlaubt sind {{doc_id}}, {{version}} und {{title}}.", r.Name))
+			add(line, col, Error, cUnknownVariable.with("name", r.Name))
 		}
 	}
 }
@@ -278,7 +290,7 @@ func firstNonZero(xs ...int) int {
 }
 
 // checkComments reports unclosed hints "<!--!" and "<!--*" (outside code).
-func checkComments(md string, add func(int, int, Severity, string, string)) {
+func checkComments(md string, add addFunc) {
 	inFence, fence := false, ""
 	offset := 0
 	for _, l := range strings.SplitAfter(md, "\n") {
@@ -301,7 +313,7 @@ func checkComments(md string, add func(int, int, Severity, string, string)) {
 					at := offset + i + j
 					if !strings.Contains(md[at:], "-->") {
 						line, col := position(md, at)
-						add(line, col, Error, "hint-unclosed", fmt.Sprintf("Hinweis `%s` ohne schließendes `-->`: der Rest des Dokuments verschwindet.", kind))
+						add(line, col, Error, cHintUnclosed.with("marker", kind))
 					}
 					i += j + len(kind)
 				}

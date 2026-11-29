@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { diagnosticCount } from '@codemirror/lint';
-import { isBeingTyped, mlcExtension, refreshAnalysis, mlcSnippets, type MlcDiagnostic, type MlcLists, type MlcSchema } from '../src/index';
+import { isBeingTyped, mlcExtension, refreshAnalysis, mlcSnippets, MLC_SNIPPET_IDS, type MlcDiagnostic, type MlcLists, type MlcSchema } from '../src/index';
 
 const source = { analyze: async () => null };
 const diag = (code: string, col = 1): MlcDiagnostic => ({ line: 1, col, severity: 'error', code, message: '' });
@@ -18,6 +18,11 @@ describe('mlcSnippets', () => {
     const got = labels({ id: 'https://schemas.mlcgo.eu/forms/test/v1' } as MlcSchema);
     expect(got).not.toContain('Vorausgefüllt: ort');
     expect(got).toContain('Textfeld');
+  });
+  it('gives every building block a stable id', () => {
+    const ids = mlcSnippets(lists).map((s) => s.id);
+    expect(ids).toEqual([...MLC_SNIPPET_IDS, 'prefill:ort']);
+    expect(mlcSnippets(lists).at(-1)?.prefill).toBe('ort');
   });
   it('does not write the legacy document header', () => {
     expect(labels()).not.toContain('Dokumentkopf');

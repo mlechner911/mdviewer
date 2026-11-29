@@ -40,6 +40,7 @@ editor is built on it.
 | `locale` | language of schema descriptions and of the field box |
 | `source` | `{ analyze(md) }`: `mlcext.Analyze` of the host. Without it, completion and `diagnostics` still work |
 | `completions(context)` | items of the host (placeholders, field names, event kinds, front matter keys and values), see `mlcext-editor` |
+| `snippetText(snippet)` | the host's wording of a building block in the completion list, by `snippet.id`; see `mlcext-editor`, "Other languages" |
 | `diagnostics` | findings of the host (`{ line, col, severity, code, message, source }`), shown next to the extension's; replaced when the array changes |
 | `extraDiagnostics(md)` | findings pulled on every analysis; `refresh()` shows changes at once |
 | `onAnalysis(a)` | every fresh analysis (status bar, menus) |

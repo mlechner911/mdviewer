@@ -179,6 +179,15 @@ describe('completions from the host', () => {
     expect(result!.options.map((o) => o.label)).toContain('{{zone}}');
   });
 
+  it('shows the host\'s wording of a building block, by its id', async () => {
+    const opt: MlcOptions = { snippetText: (s) => (s.id === 'text' ? { label: 'Text field' } : s.id === 'signature' ? { detail: 'who signs' } : null) };
+    const { result } = await complete('[@', opt);
+    const shown = result!.options.map((o) => [o.label, o.detail]);
+    expect(shown).toContainEqual(['Text field', '[@#name ____]']);
+    expect(shown).toContainEqual(['Unterschrift', 'who signs']);
+    expect(shown).toContainEqual(['Ankreuzfeld', '[@#name]']);
+  });
+
   it('a failing host keeps the built-in list', async () => {
     const opt: MlcOptions = {
       completions: () => {

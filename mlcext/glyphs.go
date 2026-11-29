@@ -81,7 +81,7 @@ var PDFSymbols = []SymbolGroup{
 // (each character once, at its first place; code and comments included,
 // front matter not). Text inside form fields is checked against the field
 // font instead (once per field, all its missing characters).
-func checkGlyphs(md string, fields []Field, add func(int, int, Severity, string, string)) {
+func checkGlyphs(md string, fields []Field, add addFunc) {
 	start := len(md) - len(frontMatterBlock(md).body)
 	end := endSignatureAt(md)
 	if end < start {
@@ -102,7 +102,7 @@ func checkGlyphs(md string, fields []Field, add func(int, int, Severity, string,
 		}
 		seen[r] = true
 		line, col := position(md, start+i)
-		add(line, col, Warning, "pdf-glyph-missing", fmt.Sprintf("„%c“ (U+%04X) fehlt in der Schrift des PDFs und erscheint dort als leeres Kästchen.", r, r))
+		add(line, col, Warning, cGlyphMissing.with("char", string(r), "codepoint", fmt.Sprintf("U+%04X", r)))
 		if len(seen) >= 20 {
 			break
 		}
@@ -115,7 +115,7 @@ func checkGlyphs(md string, fields []Field, add func(int, int, Severity, string,
 			}
 		}
 		if len(missing) > 0 {
-			add(f.Line, f.Col, Warning, "pdf-field-glyph-missing", fmt.Sprintf("Feld `%s`: „%s“ fehlt in der Schrift der PDF-Formularfelder (Liberation Sans) und erscheint im Feld als leeres Kästchen; z. B. `⇒` durch `=>` ersetzen.", f.Name, strings.Join(missing, "“, „")))
+			add(f.Line, f.Col, Warning, cFieldGlyphMissing.with("field", f.Name, "chars", list(missing)).german("chars", strings.Join(missing, "“, „")))
 		}
 	}
 }

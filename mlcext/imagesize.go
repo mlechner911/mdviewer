@@ -1,6 +1,7 @@
 package mlcext
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -48,7 +49,7 @@ var reImageSize = regexp.MustCompile(`^(?:(\d+)|(\d+)x(\d+)|(\d+)%)$`)
 func ParseImageSize(s string) (ImageSize, error) {
 	m := reImageSize.FindStringSubmatch(strings.TrimSpace(s))
 	if m == nil {
-		return ImageSize{}, fmt.Errorf("Bildgröße %q: erwartet Breite in px (`200`), ein Feld (`200x100`) oder Prozent der Textbreite (`50%%`)", s)
+		return ImageSize{}, imageSizeError(cImageSizeFormat, s)
 	}
 	n := func(i int) int { v, _ := strconv.Atoi(m[i]); return v }
 	var size ImageSize
@@ -60,12 +61,12 @@ func ParseImageSize(s string) (ImageSize, error) {
 	default:
 		size.Percent = n(4)
 		if size.Percent < 1 || size.Percent > 100 {
-			return ImageSize{}, fmt.Errorf("Bildgröße %q: Prozent der Textbreite liegt zwischen 1 und 100", s)
+			return ImageSize{}, imageSizeError(cImageSizePct, s)
 		}
 		return size, nil
 	}
 	if size.Width == 0 || (m[2] != "" && size.Height == 0) {
-		return ImageSize{}, fmt.Errorf("Bildgröße %q: 0 px zeigt nichts", s)
+		return ImageSize{}, imageSizeError(cImageSizeZero, s)
 	}
 	return size, nil
 }
@@ -96,6 +97,13 @@ func ImageAlt(text string, size ImageSize) string {
 	return text + "|" + size.String()
 }
 
+// imageSizeError is the error for a size that cannot be read: the sentence
+// of the finding without what the editor adds about the display.
+func imageSizeError(c *codeDef, size string) error {
+	f := c.with("size", size)
+	return &findingError{f: f, msg: strings.TrimSuffix(f.message(), imageSizeEnd)}
+}
+
 // imageSizeDiagnostics reports image sizes that cannot be read, in every
 // Markdown document (not only those of the extension). mlcdoc applies a
 // size since mlcmd2pdf 3.34.0, so the PDF needs no note of its own.
@@ -104,7 +112,12 @@ func imageSizeDiagnostics(md string) []Diagnostic {
 	for _, m := range imageMatches(md) {
 		if _, _, err := SplitImageAlt(md[m[2]:m[3]]); err != nil {
 			line, col := position(md, m[0])
-			ds = append(ds, Diagnostic{line, col, Warning, "image-size", err.Error() + "; das Bild wird in seiner eigenen Größe gezeigt."})
+			bad := cImageSizeFormat.with("size", md[m[2]:m[3]])
+			var fe *findingError
+			if errors.As(err, &fe) {
+				bad = fe.f
+			}
+			ds = append(ds, bad.diagnostic(line, col, Warning))
 		}
 	}
 	return ds

@@ -98,7 +98,9 @@ type Hint struct {
 type FieldError struct {
 	Line, Col int
 	Code      string
-	Message   string
+	// Params are the values of the sentence, as in Diagnostic.Params.
+	Params  map[string]string
+	Message string
 }
 
 func (e FieldError) Error() string {
@@ -235,9 +237,9 @@ func (s *scanner) hint(from, to int) {
 	s.hints = append(s.hints, h)
 }
 
-func (s *scanner) fail(code, msg string) {
+func (s *scanner) fail(f finding) {
 	line, col := position(s.src, s.pos)
-	s.errs = append(s.errs, FieldError{Line: line, Col: col, Code: code, Message: msg})
+	s.errs = append(s.errs, FieldError{Line: line, Col: col, Code: f.def.code, Params: f.params(), Message: f.message()})
 }
 
 // field parses a field at "[@" and returns how many bytes it consumed
@@ -246,12 +248,12 @@ func (s *scanner) field() int {
 	rest := s.rest()
 	start := s.pos
 	if s.inHeading {
-		s.fail("field-in-heading", "Formularfelder sind in Überschriften nicht erlaubt (das Inhaltsverzeichnis würde sie wiederholen).")
+		s.fail(cFieldInHeading.with())
 		return 2
 	}
 	closeAt := unescaped(rest[2:], ']')
 	if closeAt < 0 {
-		s.fail("field-unclosed", "`[@` ohne schließendes `]`.")
+		s.fail(cFieldUnclosed.with())
 		return 2
 	}
 	body := rest[2 : 2+closeAt]
@@ -260,11 +262,11 @@ func (s *scanner) field() int {
 		return 2 // "[@team](https://…)" is a link
 	}
 	if strings.Contains(body, "\n\n") || anyBlank(lines(body)[min(1, len(lines(body))):]) {
-		s.fail("field-blank-line", "Das Feld läuft über eine Leerzeile; erst mit `]` schließen.")
+		s.fail(cFieldBlankLine.with())
 		return n
 	}
 	if unescaped(body, '|') >= 0 {
-		s.fail("field-choice", "Auswahllisten (`[@Ja|Nein]`) gibt es noch nicht; `\\|` schreibt ein `|` im Wert.")
+		s.fail(cFieldChoice.with())
 		return n
 	}
 
@@ -276,7 +278,7 @@ func (s *scanner) field() int {
 		}
 		id := after[:end]
 		if !validFieldName(id) {
-			s.fail("field-name", fmt.Sprintf("Feldname %q: Buchstaben, Ziffern, `-` und `_`; mit Punkt nur kleingeschriebene Wörter wie `probe.name`.", id))
+			s.fail(cFieldName.with("field", id))
 			return n
 		}
 		name, named = id, true
@@ -296,9 +298,9 @@ func (s *scanner) field() int {
 		}
 	}
 
-	f, code, msg := classify(body)
-	if code != "" {
-		s.fail(code, msg)
+	f, bad := classify(body)
+	if bad != nil {
+		s.fail(*bad)
 		return n
 	}
 	if named {
@@ -313,14 +315,14 @@ func (s *scanner) field() int {
 	for _, other := range s.fields {
 		if other.Name == f.Name {
 			// mlcdoc 0.24.0: one PDF field with two widgets, when both fit.
-			if msg := duplicateConflict(other, f); msg != "" {
-				s.fail("field-duplicate-conflict", msg)
+			if bad := duplicateConflict(other, f); bad != nil {
+				s.fail(*bad)
 				return n
 			}
 			continue
 		}
 		if isFieldPrefix(other.Name, f.Name) || isFieldPrefix(f.Name, other.Name) {
-			s.fail("field-name-prefix", fmt.Sprintf("Feldnamen `%s` und `%s`: Ein Name kann nicht zugleich Feld und Ebene eines anderen sein.", other.Name, f.Name))
+			s.fail(cFieldNamePrefix.with("other", other.Name, "field", f.Name))
 			return n
 		}
 	}
@@ -333,16 +335,21 @@ func (s *scanner) field() int {
 // duplicateConflict is why mlcdoc rejects a second field named like other,
 // "" when both become one PDF field (same kind and pattern, no signature).
 // Check warns about an accepted one (field-duplicate).
-func duplicateConflict(other, f Field) string {
+func duplicateConflict(other, f Field) *finding {
+	var bad finding
 	switch {
 	case other.Kind == SignatureField || f.Kind == SignatureField:
-		return fmt.Sprintf("Unterschriftsfeld `%s` kommt zweimal vor (Zeile %d): Jede Unterschrift braucht ihren eigenen Namen.", f.Name, other.Line)
+		bad = cFieldConflictSig.with("field", f.Name, "first_line", num(other.Line))
 	case other.Kind != f.Kind:
-		return fmt.Sprintf("Feldname `%s` steht für %s (Zeile %d) und %s: Ein doppelter Name braucht dieselbe Feldart.", f.Name, kindArticle[other.Kind], other.Line, kindArticle[f.Kind])
+		bad = cFieldConflictKind.with("field", f.Name, "first_line", num(other.Line), "first_kind", other.Kind.String(), "kind", f.Kind.String()).
+			german("first_kind", kindArticle[other.Kind], "kind", kindArticle[f.Kind])
 	case other.Pattern != f.Pattern:
-		return fmt.Sprintf("Feldname `%s` hat das Muster %s (Zeile %d) und hier %s: Ein doppelter Name braucht dasselbe Muster.", f.Name, patternText(other.Pattern), other.Line, patternText(f.Pattern))
+		bad = cFieldConflictPattern.with("field", f.Name, "first_line", num(other.Line), "first_pattern", other.Pattern, "pattern", f.Pattern).
+			german("first_pattern", patternText(other.Pattern), "pattern", patternText(f.Pattern))
+	default:
+		return nil
 	}
-	return ""
+	return &bad
 }
 
 var kindArticle = map[FieldKind]string{
@@ -357,26 +364,26 @@ func patternText(p string) string {
 }
 
 // classify reads kind, size and preset value from the text between "[@"
-// and "]"; a non-empty code reports a malformed field.
-func classify(body string) (f Field, code, msg string) {
+// and "]"; bad reports a malformed field.
+func classify(body string) (f Field, bad *finding) {
 	f = Field{Kind: TextField, Rows: 1}
 	if strings.TrimSpace(body) == "" && !strings.Contains(body, "\n") {
 		f.Kind = CheckBox
-		return f, "", ""
+		return f, nil
 	}
 	// "[@x]": ticked, as on paper and as "- [x]" in a task list (mlcmd2pdf
 	// 3.27.0). A one-letter pattern "x" would be a meaningless field.
 	if t := strings.TrimSpace(body); (t == "x" || t == "X") && !strings.Contains(body, "\n") {
 		f.Kind, f.Checked = CheckBox, true
-		return f, "", ""
+		return f, nil
 	}
 	if role, ok := signatureRole(body); ok {
 		f.Kind, f.Role, f.Tooltip = SignatureField, role, role
-		return f, "", ""
+		return f, nil
 	}
 	if t := strings.TrimSpace(body); t == "…" || t == "..." {
 		f.Kind, f.FillPage = MultilineField, true
-		return f, "", ""
+		return f, nil
 	}
 	ls := lines(body)
 	if len(ls) > 1 {
@@ -395,7 +402,7 @@ func classify(body string) (f Field, code, msg string) {
 			values = values[:len(values)-1]
 		}
 		f.Value = strings.Join(values, "\n")
-		return f, "", ""
+		return f, nil
 	}
 	f.Chars = utf8.RuneCountInString(unescape(strings.TrimSpace(body)))
 	// "TT.MM.JJJJ=16\.10\.2026": pattern, then the preset after the first
@@ -405,21 +412,23 @@ func classify(body string) (f Field, code, msg string) {
 		value := preset(body[eq+1:])
 		limit := utf8.RuneCountInString(pattern)
 		if utf8.RuneCountInString(value) > limit {
-			return f, "field-preset-too-long", fmt.Sprintf("Vorgabewert %q ist länger als sein Muster `%s` (%d Zeichen).", value, pattern, limit)
+			long := cFieldPresetTooLong.with("value", value, "pattern", pattern, "limit", num(limit))
+			return f, &long
 		}
 		f.Chars, f.Value, f.Pattern, f.Tooltip = limit, value, pattern, pattern
-		return f, "", ""
+		return f, nil
 	}
 	if strings.Contains(body, "_") {
 		f.Value = preset(body)
-		return f, "", ""
+		return f, nil
 	}
 	pattern := unescape(strings.TrimSpace(body))
 	if utf8.RuneCountInString(pattern) > 40 {
-		return f, "field-not-a-field", fmt.Sprintf("`[@%s]` ist weder eine Linie aus `_` noch ein kurzes Muster wie `[@HH:MM]`.", pattern)
+		none := cFieldNotAField.with("text", pattern)
+		return f, &none
 	}
 	f.Pattern, f.Tooltip = pattern, pattern
-	return f, "", ""
+	return f, nil
 }
 
 // signatureKeywords open a signature field, German and English, either case.

@@ -13,6 +13,8 @@
 // Monitor uses the same checks on upload. Form fields follow mlcmd2pdf (src/form.rs) exactly, so a
 // document without errors here is one mlcdoc accepts.
 //
-// Messages are German (the documents and their authors are); every
-// diagnostic also carries a stable Code for other languages.
+// Messages are German (the documents and their authors are). For other
+// languages every diagnostic carries a stable Code and the values of its
+// sentence (Params); the host that shows a finding owns the sentence in its
+// languages, and Codes lists what it has to cover.
 package mlcext

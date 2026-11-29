@@ -65,27 +65,27 @@ func ParseFieldSchema(data []byte) (FieldSchema, error) {
 // is either a value or a level.
 func (s FieldSchema) Validate() error {
 	if s.ID != "" && !schemaID.MatchString(s.ID) {
-		return fmt.Errorf("Schema-Kennung %q: erwartet wird eine https-Adresse, die mit der Version endet (…/v1).", s.ID)
+		return cSchemaID.with("id", s.ID).err()
 	}
 	if len(s.Fields) == 0 {
-		return errors.New("Das Schema hat keine `fields`.")
+		return cSchemaNoFields.with().err()
 	}
 	names := s.names()
 	for i, name := range names {
 		if !propertyName.MatchString(name) {
-			return fmt.Errorf("Schema-Eigenschaft %q: erwartet werden kleingeschriebene Wörter mit Punkt wie `probe.name`.", name)
+			return cSchemaPropertyName.with("name", name).err()
 		}
 		if !slices.Contains(SchemaFieldTypes, s.Fields[name].Type) {
-			return fmt.Errorf("Schema-Eigenschaft `%s`: unbekannter Typ %q; bekannt sind %s.", name, s.Fields[name].Type, strings.Join(SchemaFieldTypes, ", "))
+			return cSchemaPropertyType.with("name", name, "type", s.Fields[name].Type, "known", list(SchemaFieldTypes)).err()
 		}
 		// Sorted, so a level comes right before the names below it.
 		if i+1 < len(names) && isFieldPrefix(name, names[i+1]) {
-			return fmt.Errorf("Schema-Eigenschaften `%s` und `%s`: Ein Name kann nicht zugleich Feld und Ebene eines anderen sein.", name, names[i+1])
+			return cSchemaPropertyPrefix.with("name", name, "other", names[i+1]).err()
 		}
 	}
 	for _, old := range sortedKeys(s.Legacy) {
 		if _, ok := s.Fields[s.Legacy[old]]; !ok {
-			return fmt.Errorf("Schema, `legacy`: `%s` verweist auf die unbekannte Eigenschaft `%s`.", old, s.Legacy[old])
+			return cSchemaLegacy.with("name", old, "property", s.Legacy[old]).err()
 		}
 	}
 	return nil
@@ -178,33 +178,38 @@ func schemaRefOf(v *yaml.Node) SchemaRef {
 	case yaml.ScalarNode:
 		r.ID = v.Value
 		if !schemaID.MatchString(v.Value) {
-			r.Err = fmt.Errorf("Schema-Kennung %q: erwartet wird eine https-Adresse, die mit der Version endet (…/v1).", v.Value)
+			r.Err = cSchemaID.with("id", v.Value).err()
 		}
 	case yaml.MappingNode:
 		var s FieldSchema
 		if err := v.Decode(&s); err != nil {
-			r.Err = fmt.Errorf("Das Schema im Dokument lässt sich nicht lesen: %w", err)
+			r.Err = cSchemaUnreadable.with("detail", err.Error()).err()
 			return r
 		}
 		r.Inline = &s
 		r.Err = s.Validate()
 	default:
-		r.Err = errors.New("`schema` ist eine https-Adresse oder ein Block mit `fields`.")
+		r.Err = cSchemaForm.with().err()
 	}
 	return r
 }
 
 // checkSchema reports what the schema says about the fields of a document.
 // line is the line of the "schema:" key.
-func checkSchema(md string, line int, fields []Field, opt Options, add func(int, int, Severity, string, string)) {
+func checkSchema(md string, line int, fields []Field, opt Options, add addFunc) {
 	ref := DocumentSchema(md)
 	if ref.Err != nil {
-		add(line, 1, Error, "frontmatter-schema", ref.Err.Error())
+		bad := cSchemaUnreadable.with("detail", ref.Err.Error())
+		var fe *findingError
+		if errors.As(ref.Err, &fe) {
+			bad = fe.f
+		}
+		add(line, 1, Error, bad)
 		return
 	}
 	schema := resolveSchema(ref, opt.Schemas)
 	if schema == nil && ref.Present {
-		add(line, 1, Info, "schema-unknown", fmt.Sprintf("Schema `%s` ist hier nicht bekannt; die Felder mit Punkt werden nicht geprüft.", ref.ID))
+		add(line, 1, Info, cSchemaUnknown.with("schema", ref.ID))
 		return
 	}
 	for _, f := range fields {
@@ -213,25 +218,25 @@ func checkSchema(md string, line int, fields []Field, opt Options, add func(int,
 		}
 		if !strings.Contains(f.Name, ".") {
 			if schema != nil && schema.Legacy[f.Name] != "" {
-				add(f.Line, f.Col, Info, "field-legacy", fmt.Sprintf("Feld `%s` ist die alte Form von `%s`; es bleibt gültig.", f.Name, schema.Legacy[f.Name]))
+				add(f.Line, f.Col, Info, cFieldLegacy.with("field", f.Name, "property", schema.Legacy[f.Name]))
 			}
 			continue
 		}
 		if schema == nil {
-			add(f.Line, f.Col, Info, "field-no-schema", fmt.Sprintf("Feld `%s`: Das Dokument nennt kein Schema, die Eigenschaft wird nicht geprüft.", f.Name))
+			add(f.Line, f.Col, Info, cFieldNoSchema.with("field", f.Name))
 			continue
 		}
 		if prop, ok := schema.Fields[f.Name]; ok {
 			if kind := patternKind(f.Pattern); kind != "" && kind != prop.Type {
-				add(f.Line, f.Col, Warning, "field-type-pattern", fmt.Sprintf("Feld `%s` hat das Muster `%s`, das Schema nennt den Typ `%s`.", f.Name, f.Pattern, prop.Type))
+				add(f.Line, f.Col, Warning, cFieldTypePattern.with("field", f.Name, "pattern", f.Pattern, "type", prop.Type))
 			}
 			continue
 		}
-		msg := fmt.Sprintf("Feld `%s` steht nicht im Schema.", f.Name)
+		unknown := cFieldUnknownProperty.with("field", f.Name)
 		if near := nearestName(f.Name, schema.names()); near != "" {
-			msg += fmt.Sprintf(" Gemeint ist vielleicht `%s`.", near)
+			unknown = cFieldUnknownNear.with("field", f.Name, "near", near)
 		}
-		add(f.Line, f.Col, Error, "field-unknown-property", msg)
+		add(f.Line, f.Col, Error, unknown)
 	}
 }
 

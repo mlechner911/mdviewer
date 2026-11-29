@@ -26,7 +26,16 @@ export interface MlcDiagnostic {
   line: number;
   col: number;
   severity: Severity;
+  /** Stable across releases. */
   code: string;
+  /**
+   * The values of the sentence, raw (mlcext.Diagnostic.Params): a host with
+   * other languages builds its own sentence from `code` and these, and
+   * shows `message` for a code it does not know. `variant` tells the
+   * sentences of one code apart.
+   */
+  params?: { [name: string]: string | undefined } | null;
+  /** The German sentence. */
   message: string;
   /** Who reported it (tooltip); default the MLC extension. */
   source?: string;
@@ -55,8 +64,10 @@ export interface MlcHintSpan {
 }
 
 export interface MlcPrefillField {
+  /** The field name: the stable key for a text in the host's language. */
   name: string;
   marker: string;
+  /** What the field is filled with, German. */
   label: string;
 }
 
@@ -107,6 +118,11 @@ export interface MlcOptions {
    * is; may answer asynchronously. See MlcCompletionContext.
    */
   completions?: (context: MlcCompletionContext) => MlcCompletionItem[] | null | Promise<MlcCompletionItem[] | null>;
+  /**
+   * The host's wording of a building block in the completion list, by its
+   * `id`; what it leaves out stays German. Read each time the list opens.
+   */
+  snippetText?: (snippet: MlcSnippet) => { label?: string; detail?: string } | null | undefined;
 }
 
 /**
@@ -395,11 +411,24 @@ function analyzer(source: MlcSource, opt: MlcOptions) {
 // ---------- Snippets ----------
 
 export interface MlcSnippet {
+  /**
+   * Stable across releases: one of MLC_SNIPPET_IDS, or `prefill:<name>` for
+   * a field the Sensor Monitor fills (then `prefill` is the name). The key
+   * for a host's own label and detail.
+   */
+  id: string;
+  /** Name of the prefill field, for `prefill:<name>`. */
+  prefill?: string;
+  /** German. */
   label: string;
+  /** German, or the written form. */
   detail: string;
   /** CodeMirror snippet template: ${name} fields, ${} cursor. */
   template: string;
 }
+
+/** The ids of the building blocks that are always there (without the prefill fields). */
+export const MLC_SNIPPET_IDS = ['text', 'check', 'date', 'time', 'signature', 'multiline', 'fill-page', 'tooltip', 'fill-hint'] as const;
 
 const LINE = '______________________________';
 const AREA = '_'.repeat(70);
@@ -410,22 +439,25 @@ const AREA = '_'.repeat(70);
  */
 export function mlcSnippets(lists?: MlcLists | null, schema?: MlcSchema | null): MlcSnippet[] {
   const base: MlcSnippet[] = [
-    { label: 'Textfeld', detail: '[@#name ____]', template: `[@#\${name} ${LINE}]` },
-    { label: 'Ankreuzfeld', detail: '[@#name]', template: '[@#${name}]' },
-    { label: 'Datum', detail: 'TT.MM.JJJJ', template: '[@#${datum} TT.MM.JJJJ]' },
-    { label: 'Uhrzeit', detail: 'HH:MM', template: '[@#${uhrzeit} HH:MM]' },
-    { label: 'Unterschrift', detail: 'wer unterschreibt', template: '[@#${unterschrift} Unterschrift: ${Rolle}]' },
+    { id: 'text', label: 'Textfeld', detail: '[@#name ____]', template: `[@#\${name} ${LINE}]` },
+    { id: 'check', label: 'Ankreuzfeld', detail: '[@#name]', template: '[@#${name}]' },
+    { id: 'date', label: 'Datum', detail: 'TT.MM.JJJJ', template: '[@#${datum} TT.MM.JJJJ]' },
+    { id: 'time', label: 'Uhrzeit', detail: 'HH:MM', template: '[@#${uhrzeit} HH:MM]' },
+    { id: 'signature', label: 'Unterschrift', detail: 'wer unterschreibt', template: '[@#${unterschrift} Unterschrift: ${Rolle}]' },
     {
+      id: 'multiline',
       label: 'Mehrzeiliges Feld',
       detail: 'drei Zeilen',
       template: `[@#\${name} ${AREA}\n${AREA}\n${AREA}]`,
     },
-    { label: 'Feld bis Seitenende', detail: 'wächst bis zum Seitenende', template: `[@#\${name} ${AREA}\n…]` },
-    { label: 'Tooltip am Feld', detail: '<!--* … -->', template: '<!--* ${Hinweis} -->' },
-    { label: 'Ausfülltipp', detail: '<!--! … --> (nur in der App)', template: '<!--! ${So arbeiten Sie mit diesem Blatt.} -->' },
+    { id: 'fill-page', label: 'Feld bis Seitenende', detail: 'wächst bis zum Seitenende', template: `[@#\${name} ${AREA}\n…]` },
+    { id: 'tooltip', label: 'Tooltip am Feld', detail: '<!--* … -->', template: '<!--* ${Hinweis} -->' },
+    { id: 'fill-hint', label: 'Ausfülltipp', detail: '<!--! … --> (nur in der App)', template: '<!--! ${So arbeiten Sie mit diesem Blatt.} -->' },
   ];
   if (schema) return base;
   const prefill = (lists?.prefill ?? []).map((p) => ({
+    id: `prefill:${p.name}`,
+    prefill: p.name,
     label: `Vorausgefüllt: ${p.name}`,
     detail: p.label,
     template: p.marker.replace(/[{}]/g, (c) => '\\' + c), // literal braces in snippet syntax
@@ -485,7 +517,7 @@ interface Asked {
   slot: HostSlot | null;
 }
 
-function mlcCompletions(context: CompletionContext, locale: string): Asked {
+function mlcCompletions(context: CompletionContext, locale: string, snippetText?: MlcOptions['snippetText']): Asked {
   const analysis = currentAnalysis(context.state);
   const lists = analysis?.lists ?? null;
 
@@ -556,8 +588,8 @@ function mlcCompletions(context: CompletionContext, locale: string): Asked {
   const options: Completion[] = mlcSnippets(lists, analysis?.schema)
     .filter((s) => (field ? s.template.startsWith('[@') : s.template.startsWith('<!--')))
     .map((s) => ({
-      label: s.label,
-      detail: s.detail,
+      label: snippetText?.(s)?.label ?? s.label,
+      detail: snippetText?.(s)?.detail ?? s.detail,
       type: 'text',
       apply(view, completion, from, to) {
         // The editor has closed the bracket itself; the snippet brings its own.
@@ -675,7 +707,7 @@ export function mlcExtension(source: MlcSource, opt: MlcOptions = {}): Extension
   const locale = opt.locale ?? (() => 'en');
   // One function for the life of the editor: CodeMirror compares sources by
   // identity, and a new one per call restarts the query for ever (no list).
-  const complete = (context: CompletionContext) => withHost(context, mlcCompletions(context, locale()), opt);
+  const complete = (context: CompletionContext) => withHost(context, mlcCompletions(context, locale(), opt.snippetText), opt);
   return [
     schemaHover(locale),
     mlcField,

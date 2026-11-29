@@ -25,12 +25,26 @@ new EditorView({ extensions: [basicSetup, markdown(), mlcExtension(source, { onA
 | Diagnostics with line, gutter and message | `Analyze().diagnostics` |
 | Completion after `[@` and `<!--`: fields, date/time, multi-line, prefill fields | `Analyze().lists.prefill` |
 | Completion in the front matter: keys and `event_kinds` | `Analyze().lists` |
-| `mlcSnippets()` and `insertMlcSnippet()` for host menus; with a schema without the old prefill names | the same building blocks |
+| `mlcSnippets()` and `insertMlcSnippet()` for host menus; with a schema without the old prefill names. Every block has a stable `id` (`MLC_SNIPPET_IDS`, `prefill:<name>`) for the host's own wording; `label` and `detail` are German | the same building blocks |
 | Completion of a schema's properties after `[@#`, description on hover (`locale` option picks the language) | `Analyze().schema` |
 | `fieldHint({ label, title, onEdit })`: a box after the field under the cursor, double click on a field; `onEdit(line, col)` opens the host's field dialog. `fieldAt()`, `fieldAtCursor()` | field positions from `Analyze` |
 
 Plain Markdown is left alone: when `Analyze` does not detect an MLC
 document, there is no highlighting and no diagnostic.
+
+## Other languages
+
+The texts of the extension are German. A host with other languages keeps
+its own, by stable keys:
+
+- **Findings:** a diagnostic carries `code` and `params` (`mlcext`:
+  `Diagnostic.Params`, listed by `Codes()`). Build the sentence in
+  `analyze` and return it as `message`; keep the German one for a code you
+  do not know.
+- **Building blocks:** translate by `snippet.id` in your menus, and pass
+  `snippetText: (s) => ({ label, detail })` so that the completion list
+  shows the same words. `MLC_SNIPPET_IDS` lists the ids for a test.
+- **Prefill fields:** `lists.prefill[].name` is the key, `label` is German.
 
 ## Findings and completions of the host
 

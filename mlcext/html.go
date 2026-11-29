@@ -236,11 +236,11 @@ func htmlDiagnostics(md string) []Diagnostic {
 		line, col := position(md, it.start)
 		switch {
 		case it.kind == htmlBlock && it.name == "img":
-			ds = append(ds, Diagnostic{line, col, Warning, "html-pdf-missing", "Ein Bild per `<img>` erscheint nicht im PDF; besser `![Beschreibung](datei.png)`."})
+			ds = append(ds, cHTMLImg.with().diagnostic(line, col, Warning))
 		case it.kind == htmlBlock:
-			ds = append(ds, Diagnostic{line, col, Warning, "html-pdf-missing", fmt.Sprintf("HTML-Block `<%s>` erscheint nicht im PDF (in der HTML-Vorschau schon).", it.name)})
+			ds = append(ds, cHTMLBlock.with("tag", it.name).diagnostic(line, col, Warning))
 		case it.kind == htmlStrip && !it.closing:
-			ds = append(ds, Diagnostic{line, col, Info, "html-pdf-plain", fmt.Sprintf("`<%s>` erscheint im PDF ohne Formatierung, nur der Text.", it.name)})
+			ds = append(ds, cHTMLPlain.with("tag", it.name).diagnostic(line, col, Info))
 		}
 	}
 	return ds

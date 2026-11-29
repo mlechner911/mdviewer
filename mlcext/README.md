@@ -22,7 +22,8 @@ if mlcext.Detect(md) {
 
 | Function | What it does |
 | --- | --- |
-| `Check` | All findings, with line, column, severity, a stable code and a German message |
+| `Check` | All findings, with line, column, severity, a stable code, the values of the sentence (`Params`) and a German message |
+| `Codes` | Every sentence `Check` can report: code, variant, params and the German sentence with `{param}`, for hosts with other languages |
 | `Detect` | Whether a document uses the extension (plain Markdown gets no findings) |
 | `ExtractFields` | The form fields `[@…]`, ported from mlcmd2pdf `src/form.rs` with its tests |
 | `DocumentMeta` | Id, version, title and kind: front matter (`doc_id`, `version`, `title`) first, the legacy header lines as a fallback |
@@ -47,10 +48,40 @@ Severity: **error** means mlcdoc cannot render the document or a host such as
 the Sensor Monitor rejects it; **warning** means it is accepted but probably not intended;
 **info** marks intended behavior, such as a field filled from an event.
 
+## Findings in other languages
+
+mlcext says what it found; the sentence belongs to the program that shows
+it. A host with other languages builds it from `Code` and `Params` and shows
+`Message` (German) for a code it does not know yet:
+
+```go
+d.Code    // "field-duplicate"
+d.Params  // {"field": "ort", "first_line": "12"}
+d.Message // "Feldname `ort` kommt zweimal vor (zuerst Zeile 12): …"
+```
+
+- **Values are raw:** field names, lines, keys; a list (allowed keys, event
+  kinds) is text with commas, so `Params` stays flat.
+- **`variant`** tells the sentences of one code apart (`header-conflict`:
+  `doc_id`, `version`). The key of a sentence is `Code` plus `variant`.
+- **`detail`** is a technical text that is not translated, such as the YAML
+  reader's error.
+- **`Codes()`** lists every sentence with its params and the German sentence
+  as a model (`{param}` is a value, every other brace is text). Test against
+  it that the host has a text for every entry which names only these
+  params: a new code then shows when the module version is raised.
+- Field errors of `ExtractFields` carry the same `Params`.
+
+The lists follow the same rule: `PrefillField.Name` is the stable key of a
+prefill field, `Label` its German description.
+
 Shared test cases: `testdata/fields.json` (form fields), `testdata/meta.json`
 (variables, signature, rendered text) and `testdata/imagesize.json` are run by the TypeScript renderer
 (`packages/mlc-markdown`) as well; regenerate with `go test -run
 'TestFieldVectors|TestMetaVectors' -update` after a deliberate change.
+
+`testdata/codes/` holds documents that produce every sentence of `Codes()`; a
+new finding needs one there, or `TestCodes` fails.
 
 Tests: `go test ./...`. `MLCEXT_SEEDS=<dir> go test ./...` additionally
 checks every `.md` file in `<dir>`, for example a host's template seeds, which must all be free of errors.

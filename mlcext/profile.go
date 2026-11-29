@@ -2,7 +2,6 @@ package mlcext
 
 import (
 	"bytes"
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -108,12 +107,12 @@ func OpenPlaceholders(md string, declared []string) []string {
 
 // checkProfile checks the "profile" block (node v, front matter starting at
 // yamlLine) and returns the declared placeholder names.
-func checkProfile(md string, v *yaml.Node, yamlLine int, add func(int, int, Severity, string, string)) map[string]bool {
+func checkProfile(md string, v *yaml.Node, yamlLine int, add addFunc) map[string]bool {
 	declared := map[string]bool{}
 	at := func(n *yaml.Node) (int, int) { return n.Line + yamlLine - 1, n.Column }
 	if v.Kind != yaml.MappingNode {
 		l, c := at(v)
-		add(l, c, Error, "profile-yaml", "`profile` (Steckbrief) muss ein Block aus `schlüssel: wert`-Zeilen sein: purpose, appears, adapt, keep, orientation.")
+		add(l, c, Error, cProfileYAML.with())
 		return declared
 	}
 	hasPurpose := false
@@ -124,50 +123,50 @@ func checkProfile(md string, v *yaml.Node, yamlLine int, add func(int, int, Seve
 		case "purpose":
 			hasPurpose = val.Kind == yaml.ScalarNode && strings.TrimSpace(val.Value) != ""
 			if !hasPurpose {
-				add(l, c, Error, "profile-purpose", "`profile.purpose` ist ein Satz: wozu die Vorlage da ist.")
+				add(l, c, Error, cProfilePurposeEmpty.with())
 			}
 		case "appears":
 			if val.Kind != yaml.ScalarNode {
-				add(l, c, Error, "profile-appears", "`profile.appears` ist ein Satz: wann und wo die Vorlage erscheint.")
+				add(l, c, Error, cProfileAppears.with())
 			}
 		case "orientation":
 			if val.Kind != yaml.SequenceNode {
-				add(l, c, Error, "profile-orientation", "`profile.orientation` ist eine Liste der Werke, an denen sich die Vorlage orientiert.")
+				add(l, c, Error, cProfileOrientation.with())
 			}
 		case "adapt", "keep":
 			if val.Kind != yaml.SequenceNode {
-				add(l, c, Error, "profile-list", fmt.Sprintf("`profile.%s` ist eine Liste von Einträgen mit `name` und `note`.", k.Value))
+				add(l, c, Error, cProfileList.with("key", k.Value))
 				continue
 			}
 			for _, it := range val.Content {
 				var e ProfileItem
 				il, ic := at(it)
 				if it.Kind != yaml.MappingNode || it.Decode(&e) != nil || strings.TrimSpace(e.Name) == "" {
-					add(il, ic, Error, "profile-item", fmt.Sprintf("Eintrag in `profile.%s` braucht `name` und `note`.", k.Value))
+					add(il, ic, Error, cProfileItem.with("key", k.Value))
 					continue
 				}
 				if strings.TrimSpace(e.Note) == "" {
-					add(il, ic, Warning, "profile-item-note", fmt.Sprintf("`%s` in `profile.%s` ohne `note`: Wer die Vorlage übernimmt, braucht die Erklärung.", e.Name, k.Value))
+					add(il, ic, Warning, cProfileItemNote.with("name", e.Name, "key", k.Value))
 				}
 				if k.Value == "keep" {
 					continue
 				}
 				switch {
 				case !IsPlaceholderName(e.Name):
-					add(il, ic, Error, "profile-placeholder-name", fmt.Sprintf("Platzhalter `%s`: nur Kleinbuchstaben, Ziffern und `_`, beginnend mit einem Buchstaben; nicht doc_id, version oder title.", e.Name))
+					add(il, ic, Error, cProfilePlaceholderName.with("name", e.Name))
 				case declared[e.Name]:
-					add(il, ic, Error, "profile-placeholder-twice", fmt.Sprintf("Platzhalter `%s` steht zweimal in `profile.adapt`.", e.Name))
+					add(il, ic, Error, cProfilePlaceholderTwice.with("name", e.Name))
 				default:
 					declared[e.Name] = true
 				}
 			}
 		default:
-			add(l, c, Error, "profile-unknown-key", fmt.Sprintf("Unbekannter Schlüssel `profile.%s`; erlaubt sind %s.", k.Value, strings.Join(ProfileKeys, ", ")))
+			add(l, c, Error, cProfileUnknownKey.with("key", k.Value, "allowed", list(ProfileKeys)))
 		}
 	}
 	if !hasPurpose && !slices.ContainsFunc(v.Content, func(n *yaml.Node) bool { return n.Value == "purpose" }) {
 		l, c := at(v)
-		add(l, c, Error, "profile-purpose", "`profile.purpose` fehlt: Ein Steckbrief sagt zuerst, wozu die Vorlage da ist.")
+		add(l, c, Error, cProfilePurposeMissing.with())
 	}
 	used := map[string]bool{}
 	for _, r := range varRefs(md) {
@@ -181,7 +180,7 @@ func checkProfile(md string, v *yaml.Node, yamlLine int, add func(int, int, Seve
 	for _, n := range names {
 		if !used[n] {
 			l, c := at(v)
-			add(l, c, Warning, "profile-placeholder-unused", fmt.Sprintf("Platzhalter `%s` steht in `profile.adapt`, aber nicht als `{{%s}}` im Text.", n, n))
+			add(l, c, Warning, cProfilePlaceholderUnused.with("name", n))
 		}
 	}
 	return declared

@@ -35,6 +35,7 @@
     locale = 'en',
     source,
     completions,
+    snippetText,
     diagnostics,
     extraDiagnostics,
     onAnalysis,
@@ -58,6 +59,8 @@
     /** mlcext.Analyze of the host; without it the editor still completes and shows `diagnostics`. */
     source?: MlcSource;
     completions?: (context: MlcCompletionContext) => MlcCompletionItem[] | null | Promise<MlcCompletionItem[] | null>;
+    /** The host's wording of a building block in the completion list (mlcext-editor: snippetText). */
+    snippetText?: (snippet: MlcSnippet) => { label?: string; detail?: string } | null | undefined;
     /** Findings of the host, shown next to the extension's; replaced whenever the array changes. */
     diagnostics?: MlcDiagnostic[];
     /** Findings pulled on every analysis (see mlcext-editor); `refresh()` shows changes. */
@@ -101,6 +104,7 @@
         extraDiagnostics: (md) => extraDiagnostics?.(md) ?? [],
         // Read on every request: the host may swap its function.
         completions: (ctx) => completions?.(ctx) ?? null,
+        snippetText: (s) => snippetText?.(s),
       }),
       withFieldHint
         ? fieldHint({

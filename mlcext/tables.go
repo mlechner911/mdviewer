@@ -1,7 +1,6 @@
 package mlcext
 
 import (
-	"fmt"
 	"math"
 	"regexp"
 	"strings"
@@ -223,7 +222,7 @@ func FitTableColumns(md string, line int, mode string) (string, bool) {
 
 // checkTables warns when a column of a full-width table is too narrow in
 // the PDF for its longest word (an estimate from the dashes).
-func checkTables(md string, add func(int, int, Severity, string, string)) {
+func checkTables(md string, add addFunc) {
 	ls := strings.Split(md, "\n")
 	for _, t := range findTables(md) {
 		sep := strings.TrimSpace(ls[t.sep])
@@ -244,12 +243,11 @@ func checkTables(md string, add func(int, int, Severity, string, string)) {
 			if len(t.rows) > 0 && i < len(t.rows[0]) {
 				head = strings.Join(cellLines(t.rows[0][i]), " ")
 			}
-			const hint = " Die Breiten folgen der Zahl der Striche in dieser Zeile."
 			switch {
 			case word[i] > room:
-				add(t.sep+1, 1, Warning, "table-column-narrow", fmt.Sprintf("Spalte %d („%s“) ist im PDF etwa %d Zeichen breit; „%s“ passt nicht hinein.%s", i+1, head, room, wordText[i], hint))
+				add(t.sep+1, 1, Warning, cTableWord.with("column", num(i+1), "heading", head, "room", num(room), "word", wordText[i]))
 			case (longest[i]+room-1)/room > 2:
-				add(t.sep+1, 1, Warning, "table-column-narrow", fmt.Sprintf("Spalte %d („%s“) ist im PDF etwa %d Zeichen breit; ihr Text bricht auf %d Zeilen um.%s", i+1, head, room, (longest[i]+room-1)/room, hint))
+				add(t.sep+1, 1, Warning, cTableWrap.with("column", num(i+1), "heading", head, "room", num(room), "lines", num((longest[i]+room-1)/room)))
 			}
 		}
 	}

@@ -4,6 +4,10 @@ All notable changes to MarkSafe. Format follows [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added
+- mlcext v0.22.0: every finding carries the values of its sentence (`Diagnostic.Params`, raw: field names, lines, keys, `variant`), and `Codes()` lists every sentence with its params, so a host such as the Sensor Monitor words the findings in its own languages; `Message` stays German (I-MARKS-20261120-02).
+- `mlcext-editor` 0.3.0: building blocks of `mlcSnippets()` have a stable `id` (`MLC_SNIPPET_IDS`, `prefill:<name>`), the option `snippetText` puts the host's wording into the completion list, and diagnostics pass `params` through. `mlcext-editor-svelte` 0.3.0: prop `snippetText`.
+
 ## [1.17.0] – 2026-11-19
 
 ### Added

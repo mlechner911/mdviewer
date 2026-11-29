@@ -104,30 +104,30 @@ func signaturesNode(md string) (*yaml.Node, int) {
 // signature field, each once, and says who signs; after and not_same name
 // other steps; requires names fields that are no signature ("a|b" = one of
 // them); no loop. A signature field without a step is a warning.
-func checkSignatureFlow(md string, fields []Field, add func(int, int, Severity, string, string)) {
+func checkSignatureFlow(md string, fields []Field, add addFunc) {
 	v, yamlLine := signaturesNode(md)
 	if v == nil {
 		return
 	}
 	at := func(n *yaml.Node) int { return n.Line + yamlLine - 1 }
 	if v.Kind != yaml.SequenceNode {
-		add(at(v), v.Column, Error, "signatures-yaml", "`signatures` muss eine Liste von Schritten sein (`- field: sig_…`).")
+		add(at(v), v.Column, Error, cSignaturesNotList.with())
 		return
 	}
 	for _, item := range v.Content {
 		if item.Kind != yaml.MappingNode {
-			add(at(item), item.Column, Error, "signatures-yaml", "Ein Schritt in `signatures` ist ein Block aus `schlüssel: wert`-Zeilen (`field`, `who`, …).")
+			add(at(item), item.Column, Error, cSignaturesStep.with())
 			return
 		}
 		for j := 0; j < len(item.Content); j += 2 {
 			if k := item.Content[j]; !slices.Contains(signatureStepKeys, k.Value) {
-				add(at(k), k.Column, Error, "signatures-unknown-key", fmt.Sprintf("Unbekannter Schlüssel `%s` in einem Schritt; erlaubt sind %s.", k.Value, strings.Join(signatureStepKeys, ", ")))
+				add(at(k), k.Column, Error, cSignaturesUnknownKey.with("key", k.Value, "allowed", list(signatureStepKeys)))
 			}
 		}
 	}
 	steps, err := SignatureFlow(md)
 	if err != nil {
-		add(at(v), v.Column, Error, "signatures-yaml", "`signatures` ist nicht lesbar: "+err.Error())
+		add(at(v), v.Column, Error, cSignaturesUnreadable.with("detail", err.Error()))
 		return
 	}
 	sigs, others := map[string]bool{}, map[string]bool{}
@@ -144,37 +144,37 @@ func checkSignatureFlow(md string, fields []Field, add func(int, int, Severity, 
 	for _, st := range steps {
 		switch {
 		case st.Field == "":
-			add(st.Line, 1, Error, "signatures-field", "Schritt ohne `field`: Welches Unterschriftsfeld wird hier geleistet?")
+			add(st.Line, 1, Error, cSignaturesNoField.with())
 		case !sigs[st.Field]:
-			add(st.Line, 1, Error, "signatures-field", fmt.Sprintf("`%s` ist kein benanntes Unterschriftsfeld des Formblatts (`[@#%s Unterschrift: …]`).", st.Field, st.Field))
+			add(st.Line, 1, Error, cSignaturesField.with("field", st.Field))
 		case inFlow[st.Field]:
-			add(st.Line, 1, Error, "signatures-duplicate", fmt.Sprintf("`%s` steht zweimal im Ablauf.", st.Field))
+			add(st.Line, 1, Error, cSignaturesDuplicate.with("field", st.Field))
 		}
 		inFlow[st.Field] = true
 		if strings.TrimSpace(st.Who) == "" {
-			add(st.Line, 1, Error, "signatures-who", fmt.Sprintf("Schritt `%s`: `who` fehlt — wer unterschreibt hier?", st.Field))
+			add(st.Line, 1, Error, cSignaturesWho.with("field", st.Field))
 		}
 	}
 	for _, st := range steps {
 		for _, a := range slices.Concat(st.After, st.NotSame) {
 			if !inFlow[a] || a == st.Field {
-				add(st.Line, 1, Error, "signatures-ref", fmt.Sprintf("Schritt `%s` verweist auf `%s` — kein anderer Schritt des Ablaufs.", st.Field, a))
+				add(st.Line, 1, Error, cSignaturesRef.with("field", st.Field, "ref", a))
 			}
 		}
 		for _, req := range st.Requires {
 			for _, alt := range strings.Split(req, "|") {
 				if alt = strings.TrimSpace(alt); !others[alt] {
-					add(st.Line, 1, Error, "signatures-requires", fmt.Sprintf("Schritt `%s` verlangt `%s` — kein Feld des Formblatts, das ausgefüllt wird.", st.Field, alt))
+					add(st.Line, 1, Error, cSignaturesRequires.with("field", st.Field, "requires", alt))
 				}
 			}
 		}
 	}
 	if st, ok := flowLoop(steps); ok {
-		add(st.Line, 1, Error, "signatures-loop", fmt.Sprintf("Schritt `%s` kommt nie an die Reihe: Schleife in `after`.", st.Field))
+		add(st.Line, 1, Error, cSignaturesLoop.with("field", st.Field))
 	}
 	for _, f := range fields {
 		if f.Named && f.Kind == SignatureField && !inFlow[f.Name] {
-			add(f.Line, f.Col, Warning, "signatures-missing", fmt.Sprintf("Unterschriftsfeld `%s` hat keinen Schritt in `signatures`.", f.Name))
+			add(f.Line, f.Col, Warning, cSignaturesMissing.with("field", f.Name))
 		}
 	}
 }
