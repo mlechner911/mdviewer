@@ -23,7 +23,8 @@
     "src",
     "CHANGELOG.md",
     "LICENSE",
-    "README.md"
+    "README.md",
+    "SECURITY.md"
   ],
   "license": "MIT",
   "repository": {

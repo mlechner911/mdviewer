@@ -25,7 +25,8 @@
     "styles",
     "CHANGELOG.md",
     "LICENSE",
-    "README.md"
+    "README.md",
+    "SECURITY.md"
   ],
   "sideEffects": [
     "*.css"
